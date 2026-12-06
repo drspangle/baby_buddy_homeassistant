@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from aiohttp import ClientError
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntryState
@@ -15,14 +16,16 @@ from homeassistant.const import (
     ATTR_NAME,
     ATTR_TEMPERATURE,
     ATTR_TIME,
+    STATE_UNAVAILABLE,
 )
 from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .client import get_datetime_from_time
 from .const import (
+    ATTR_ACTION_ADD_BATH,
     ATTR_ACTION_ADD_BMI,
     ATTR_ACTION_ADD_CHILD,
     ATTR_ACTION_ADD_DIAPER_CHANGE,
@@ -38,6 +41,7 @@ from .const import (
     ATTR_ACTION_ADD_WEIGHT,
     ATTR_ACTION_DELETE_LAST_ENTRY,
     ATTR_AMOUNT,
+    ATTR_BATHS,
     ATTR_BIRTH_DATE,
     ATTR_BMI,
     ATTR_CHANGES,
@@ -79,7 +83,7 @@ from .const import (
     LOGGER,
     MEDICATION_DOSAGE_UNITS,
 )
-from .coordinator import BabyBuddyConfigEntry, BabyBuddyCoordinator
+from .coordinator import BabyBuddyCoordinator
 from .errors import ValidationError
 
 SERVICE_ADD_CHILD_SCHEMA: vol.Schema = vol.Schema(
@@ -118,23 +122,21 @@ COMMON_FIELDS_TIMER: dict[vol.Required | vol.Optional | vol.Exclusive, Any] = {
 async def __async_extract_entry_coordinator(call: ServiceCall) -> BabyBuddyCoordinator:
     """Extract coordinator from a service call."""
     hass: HomeAssistant = call.hass
-    entry: BabyBuddyConfigEntry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
-    entry = er.async_get(hass).async_get(call.data.get(ATTR_CHILD))
-
-    entry = None
-    for entry in call.hass.config_entries.async_loaded_entries(DOMAIN):
-        if entry.state is not ConfigEntryState.LOADED:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="entry_not_loaded",
-            )
-    if not entry:
+    entity_id = _target_entity_id(call)
+    target = er.async_get(hass).async_get(entity_id) if entity_id else None
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    entry = entries[-1] if entries else None
+    if target is not None:
+        entry = next(
+            (entry for entry in entries if entry.entry_id == target.config_entry_id),
+            None,
+        )
+    if entry is None or entry.state is not ConfigEntryState.LOADED:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="entry_not_loaded",
         )
-    coordinator = entry.runtime_data.coordinator
-    return coordinator
+    return entry.runtime_data.coordinator
 
 
 def _entity_id_for_device(hass: HomeAssistant, device_id: str) -> str | None:
@@ -155,7 +157,7 @@ def _resolve_child_id(hass: HomeAssistant, entity_id: str) -> int:
     is a hyphen-free token, so index [1] holds the id in all cases.
     """
     entity_entry = er.async_get(hass).async_get(entity_id)
-    if entity_entry is not None:
+    if entity_entry is not None and entity_entry.platform == DOMAIN:
         try:
             return int(entity_entry.unique_id.split("-")[1])
         except (IndexError, ValueError):
@@ -167,18 +169,25 @@ def _resolve_child_id(hass: HomeAssistant, entity_id: str) -> int:
     )
 
 
+def _target_entity_id(call: ServiceCall) -> str | None:
+    """Return the entity ID from either child data or a service target."""
+    if child := call.data.get(ATTR_CHILD):
+        return child
+    if entity_ids := call.data.get(ATTR_ENTITY_ID):
+        return entity_ids if isinstance(entity_ids, str) else entity_ids[0]
+    if device_ids := call.data.get(ATTR_DEVICE_ID):
+        return _entity_id_for_device(call.hass, device_ids[0])
+    return None
+
+
 async def __setup_service_data(call: ServiceCall) -> dict[str, Any]:
     """Extract data with child ID from a service call."""
     data = call.data.copy()
 
     # entity_id/device_id must not reach the babybuddy POST payload
-    entity_ids = data.pop(ATTR_ENTITY_ID, None)
-    device_ids = data.pop(ATTR_DEVICE_ID, None)
-    target = (
-        data.get(ATTR_CHILD)
-        or (entity_ids[0] if entity_ids else None)
-        or (_entity_id_for_device(call.hass, device_ids[0]) if device_ids else None)
-    )
+    data.pop(ATTR_ENTITY_ID, None)
+    data.pop(ATTR_DEVICE_ID, None)
+    target = _target_entity_id(call)
     if not isinstance(target, str) or not target.startswith(("sensor.", "switch.")):
         raise ServiceValidationError(
             translation_domain=DOMAIN,
@@ -319,6 +328,32 @@ async def async_add_height(call: ServiceCall) -> None:
     await coordinator.async_request_refresh()
 
 
+async def async_add_bath(call: ServiceCall) -> None:
+    """Add a bath entry and refresh sensors after the server accepts it."""
+    coordinator = await __async_extract_entry_coordinator(call)
+    data = await __setup_service_data(call)
+    if ATTR_BATHS not in coordinator.client.endpoints:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="bath_unsupported"
+        )
+
+    # When omitted, Baby Buddy assigns its current time.
+    if ATTR_TIME in data:
+        try:
+            data[ATTR_TIME] = get_datetime_from_time(data[ATTR_TIME]).isoformat()
+        except ValidationError as error:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="bath_time_future"
+            ) from error
+    try:
+        await coordinator.client.async_post_json(ATTR_BATHS, data)
+    except (ClientError, TimeoutError) as error:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="bath_create_failed"
+        ) from error
+    await coordinator.async_request_refresh()
+
+
 async def async_add_medication(call: ServiceCall) -> None:
     """Add a medication entry."""
     coordinator = await __async_extract_entry_coordinator(call)
@@ -415,14 +450,31 @@ async def async_delete_last_entry(call: ServiceCall) -> None:
     # from the entity_id instead would break on multi-word endpoints and on
     # renamed entities.
     parts = entity_entry.unique_id.split("-", 2) if entity_entry else []
-    if entity is None or len(parts) < 3 or parts[2] == ATTR_TIMER:
+    if (
+        entity is None
+        or entity.state == STATE_UNAVAILABLE
+        or entity_entry is None
+        or entity_entry.platform != DOMAIN
+        or len(parts) < 3
+        or parts[2] not in coordinator.client.endpoints
+        or parts[2] in (ATTR_TIMER, ATTR_TIMERS)
+        or ATTR_ID not in entity.attributes
+    ):
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="invalid_delete_target",
             translation_placeholders={"entity_id": entity_id},
         )
 
-    await coordinator.client.async_delete(parts[2], entity.attributes.get(ATTR_ID))
+    endpoint = parts[2]
+    try:
+        await coordinator.client.async_delete(
+            endpoint, entity.attributes[ATTR_ID], raise_on_error=endpoint == ATTR_BATHS
+        )
+    except (ClientError, TimeoutError) as error:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="bath_delete_failed"
+        ) from error
     await coordinator.async_request_refresh()
 
 
@@ -589,6 +641,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_DATE): cv.date,
             }
         ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        ATTR_ACTION_ADD_BATH,
+        async_add_bath,
+        vol.Schema({**COMMON_FIELDS, vol.Optional(ATTR_TIME): cv.datetime}),
     )
     hass.services.async_register(
         DOMAIN,

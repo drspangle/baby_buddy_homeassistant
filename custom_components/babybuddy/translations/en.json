@@ -50,6 +50,18 @@
     "child_not_found": {
       "message": "Could not find a Baby Buddy child for entity {entity_id}. The child field must be a Baby Buddy child sensor or timer switch entity."
     },
+    "bath_unsupported": {
+      "message": "This Baby Buddy server does not support bath tracking."
+    },
+    "bath_time_future": {
+      "message": "The bath time must be in the past or present."
+    },
+    "bath_create_failed": {
+      "message": "Baby Buddy could not confirm that the bath was saved."
+    },
+    "bath_delete_failed": {
+      "message": "Baby Buddy could not confirm that the bath was deleted."
+    },
     "invalid_delete_target": {
       "message": "Entity {entity_id} is not a Baby Buddy data sensor with an entry to delete."
     }

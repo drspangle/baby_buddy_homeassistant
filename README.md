@@ -249,3 +249,29 @@ This service starts a new timer for specified child with optional starting time.
 | entity_id              |    no    | entity_id for the switch linked to the child                      |
 | start                  |   yes    | Specify start time (must be in the past, else now() will be used) |
 | name                   |   yes    | Optional name for new timer                                       |
+
+### Bath tracking
+
+On a Baby Buddy server that exposes `/api/baths/`, the integration adds a
+**Last bath** timestamp sensor for each child. It includes the bath record ID,
+child ID, notes, and tags. The state is `unknown` until the first bath and
+`unavailable` while the server cannot provide the data. Older servers omit the
+bath sensors. Reload the integration after upgrading an older server to detect
+the new endpoint.
+
+Use the **Baby Buddy: Add bath** action to log a bath:
+
+```yaml
+action: babybuddy.add_bath
+data:
+  child: sensor.first_last_baby
+  notes: Bath before bed
+  tags:
+    - Bedtime
+```
+
+Omit `time` to use the Baby Buddy server's current time. To log a past bath,
+supply an ISO 8601 value with an offset, such as
+`2026-12-06T19:15:00-05:00`. Tags require tag assignment permissions on the
+server. To remove the latest bath, call `babybuddy.delete_last_entry` with the
+**Last bath** sensor as `entity_id`. The sensor refreshes after either action.

@@ -123,13 +123,24 @@ class BabyBuddyChildDataSensor(BabyBuddySensor):
         return f"{self.child[ATTR_FIRST_NAME]} {self.child[ATTR_LAST_NAME]} last {sensor_type}"
 
     @property
+    def _record(self) -> dict[str, Any] | None:
+        if self.coordinator.data is None:
+            return None
+        return (
+            self.coordinator.data[1]
+            .get(self.child[ATTR_ID], {})
+            .get(self.entity_description.key)
+        )
+
+    @property
+    def available(self) -> bool:
+        """An empty record is available, while a failed fetch has no record."""
+        return super().available and self._record is not None
+
+    @property
     def native_value(self) -> StateType:
         """Return entity state."""
-        if self.child[ATTR_ID] not in self.coordinator.data[1]:
-            return None
-        data: dict[str, str] = self.coordinator.data[1][self.child[ATTR_ID]][
-            self.entity_description.key
-        ]
+        data = self._record
         if not data:
             return None
         if callable(self.entity_description.state_key):
@@ -142,19 +153,12 @@ class BabyBuddyChildDataSensor(BabyBuddySensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return entity specific state attributes."""
-        attrs: dict[str, Any] = {}
-        if self.child[ATTR_ID] in self.coordinator.data[1]:
-            attrs = self.coordinator.data[1][self.child[ATTR_ID]][
-                self.entity_description.key
-            ]
+        attrs = dict(self._record or {})
+        if attrs:
             if self.entity_description.key == ATTR_CHANGES:
-                wet_and_solid: tuple[bool, bool] = (
-                    self.coordinator.data[1][self.child[ATTR_ID]][
-                        self.entity_description.key
-                    ].get(ATTR_WET, False),
-                    self.coordinator.data[1][self.child[ATTR_ID]][
-                        self.entity_description.key
-                    ].get(ATTR_SOLID, False),
+                wet_and_solid = (
+                    attrs.get(ATTR_WET, False),
+                    attrs.get(ATTR_SOLID, False),
                 )
                 if wet_and_solid == (True, False):
                     attrs[ATTR_DESCRIPTIVE] = DIAPER_TYPES[0]

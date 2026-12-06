@@ -302,6 +302,36 @@ add_height:
         text:
           multiple: true
 
+add_bath:
+  name: Add bath
+  description: Logs a bath for a child on a Baby Buddy server with bath tracking.
+  fields:
+    child:
+      name: Child
+      description: Child whose bath you want to log.
+      required: true
+      selector:
+        entity:
+          integration: babybuddy
+          domain: sensor
+          device_class: babybuddy_child
+    time:
+      name: Bath time
+      description: Uses the Baby Buddy server's current time when omitted.
+      selector:
+        datetime:
+    notes:
+      name: Notes
+      selector:
+        text:
+          multiline: true
+    tags:
+      name: Tags
+      description: Tag names. The API token must have permission to assign tags.
+      selector:
+        text:
+          multiple: true
+
 add_medication:
   name: Add medication
   description: Adds a medication entry

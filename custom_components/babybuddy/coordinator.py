@@ -133,8 +133,9 @@ class BabyBuddyCoordinator(DataUpdateCoordinator):
         try:
             children_list = await self.client.async_get(ATTR_CHILDREN)
         except ClientResponseError as error:
-            if error.status == HTTPStatus.FORBIDDEN:
+            if error.status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
                 raise ConfigEntryAuthFailed from error
+            raise UpdateFailed(error) from error
         except (AsyncIOTimeoutError, ClientError) as error:
             raise UpdateFailed(error) from error
 

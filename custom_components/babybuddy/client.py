@@ -85,20 +85,38 @@ class BabyBuddyClient:
         except (AsyncIOTimeoutError, ClientError) as error:
             LOGGER.error(error)
 
-    async def async_delete(self, endpoint: str, entry: str) -> None:
+    async def async_post_json(self, endpoint: str, data: dict[str, Any]) -> None:
+        """POST a JSON record and propagate any request failure."""
+        async with (
+            asyncio.timeout(10),
+            self.session.post(
+                self.endpoints[endpoint],
+                headers=self.headers,
+                json=data,
+                raise_for_status=True,
+            ),
+        ):
+            pass
+
+    async def async_delete(
+        self, endpoint: str, entry: int, *, raise_on_error: bool = False
+    ) -> None:
         """DELETE request to babybuddy API."""
         try:
             async with asyncio.timeout(10):
                 resp = await self.session.delete(
                     f"{self.endpoints[endpoint]}{entry}/",
                     headers=self.headers,
+                    raise_for_status=raise_on_error,
                 )
 
-            if resp.status != 204:
+            if resp.status != HTTPStatus.NO_CONTENT:
                 error = await resp.json()
                 LOGGER.error(f"Could not delete {endpoint}/{entry}. error: {error}")
 
         except (AsyncIOTimeoutError, ClientError) as error:
+            if raise_on_error:
+                raise
             LOGGER.error(error)
 
     async def async_connect(self) -> None:
