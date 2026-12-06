@@ -3,6 +3,12 @@ name: Publish HACS release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish
+        type: string
+        required: true
 
 permissions:
   contents: write
@@ -11,8 +17,12 @@ jobs:
   release:
     if: github.repository == 'drspangle/baby_buddy_homeassistant'
     runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14.10'
@@ -27,12 +37,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(jq -r .version custom_components/babybuddy/manifest.json)
-          [[ "$GITHUB_REF_NAME" == "v$VERSION" ]]
+          [[ "$RELEASE_TAG" == "v$VERSION" ]]
           STAGING=$(mktemp -d)
           git archive --format=tar HEAD custom_components/babybuddy | tar -xf - -C "$STAGING"
           (
             cd "$STAGING/custom_components/babybuddy"
             zip -q -X -r "$RUNNER_TEMP/babybuddy.zip" .
           )
-          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/babybuddy.zip" \
+          gh release create "$RELEASE_TAG" "$RUNNER_TEMP/babybuddy.zip" \
             --verify-tag --notes-from-tag --title "Baby Buddy (drspangle) $VERSION"
