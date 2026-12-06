@@ -48,7 +48,10 @@ async def bath_entry(hass: HomeAssistant, aiohttp_server):
 
     async def setup(api: BathAPI):
         async def root(request):
-            endpoints = {"children": str(request.url.with_path("/api/children/"))}
+            endpoints = {
+                name: str(request.url.with_path(f"/api/{name}/"))
+                for name in ("children", "timers")
+            }
             if api.supported:
                 endpoints["baths"] = str(request.url.with_path("/api/baths/"))
             return web.json_response(endpoints)
@@ -68,6 +71,9 @@ async def bath_entry(hass: HomeAssistant, aiohttp_server):
                 for index, name in enumerate(["Test", "Other"], start=1)
             ]
             return web.json_response({"count": len(results), "results": results})
+
+        async def timers(_request):
+            return web.json_response({"count": 0, "results": []})
 
         async def baths(request):
             if api.bath_status != HTTPStatus.OK:
@@ -103,6 +109,7 @@ async def bath_entry(hass: HomeAssistant, aiohttp_server):
         app = web.Application()
         app.router.add_get("/api/", root)
         app.router.add_get("/api/children/", children)
+        app.router.add_get("/api/timers/", timers)
         app.router.add_get("/api/baths/", baths)
         app.router.add_post("/api/baths/", post)
         app.router.add_delete("/api/baths/{bath_id}/", delete)

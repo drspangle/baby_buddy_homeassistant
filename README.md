@@ -275,3 +275,17 @@ supply an ISO 8601 value with an offset, such as
 `2026-12-06T19:15:00-05:00`. Tags require tag assignment permissions on the
 server. To remove the latest bath, call `babybuddy.delete_last_entry` with the
 **Last bath** sensor as `entity_id`. The sensor refreshes after either action.
+
+### Install the fork with HACS
+
+In HACS, open the menu, choose **Custom repositories**, and add
+[`drspangle/baby_buddy_homeassistant`](https://github.com/drspangle/baby_buddy_homeassistant)
+as an **Integration**. Download a tagged release and restart Home Assistant.
+The integration keeps the `babybuddy` domain and the same entity identifiers
+when the API key and child IDs are preserved.
+
+If the upstream HACS package is installed, back up Home Assistant and record
+the installed version before switching. Replace that HACS download with this
+fork and keep the existing Baby Buddy config entry. Both packages use
+`custom_components/babybuddy`, so use one HACS package at a time. To switch
+back, reinstall the recorded upstream version and restart Home Assistant.

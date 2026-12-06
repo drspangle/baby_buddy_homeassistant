@@ -1,5 +1,7 @@
 {
-  "homeassistant": "2023.1.0",
-  "name": "Baby Buddy",
-  "render_readme": true
+  "filename": "babybuddy.zip",
+  "homeassistant": "2025.1.4",
+  "name": "Baby Buddy (drspangle)",
+  "render_readme": true,
+  "zip_release": true
 }
